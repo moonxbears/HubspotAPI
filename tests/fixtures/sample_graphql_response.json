@@ -1,0 +1,11 @@
+{
+  "data": {
+    "CRM": {
+      "contact": {
+        "firstname": "Justin",
+        "lastname": "Johnson",
+        "email": "justin@example.com"
+      }
+    }
+  }
+}

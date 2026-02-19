@@ -1,0 +1,25 @@
+{
+  "results": [
+    {
+      "id": "1",
+      "properties": {
+        "firstname": "Justin",
+        "lastname": "Johnson",
+        "email": "justin@example.com"
+      }
+    },
+    {
+      "id": "2",
+      "properties": {
+        "firstname": "Ada",
+        "lastname": "Lovelace",
+        "email": "ada@example.com"
+      }
+    }
+  ],
+  "paging": {
+    "next": {
+      "after": "2"
+    }
+  }
+}

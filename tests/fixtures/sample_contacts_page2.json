@@ -1,0 +1,12 @@
+{
+  "results": [
+    {
+      "id": "3",
+      "properties": {
+        "firstname": "Grace",
+        "lastname": "Hopper",
+        "email": "grace@example.com"
+      }
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "results": [
+    {
+      "id": "10",
+      "properties": {
+        "amount": "10000",
+        "dealname": "Big Deal"
+      }
+    },
+    {
+      "id": "11",
+      "properties": {
+        "amount": "20000",
+        "dealname": "Bigger Deal"
+      }
+    },
+    {
+      "id": "12",
+      "properties": {
+        "amount": "5000",
+        "dealname": "Small Deal"
+      }
+    }
+  ]
+}
