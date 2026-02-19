@@ -1,3 +1,12 @@
-ClientKey
-token_store.json
 hub-venv/*
+.vscode/
+hubspot_cli.egg-info/
+
+PyHubspot/ClientKey
+PyHubspot/token_store.json
+PyHubspot/command/__pycache__/
+PyHubspot/__pycache__/
+PyHubspot/.pytest_cache/
+PyHubspot/.vscode/
+
+PyHubspot/tests/__pycache__/

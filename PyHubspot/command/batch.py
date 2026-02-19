@@ -28,7 +28,8 @@ Responsibilities
 """
 
 import csv
-from client import HubSpotClient
+from PyHubspot.client import HubSpotClient
+from PyHubspot.config import PAGINATION_QUERY_LIMIT
 
 class HubSpotBatch:
     """
@@ -47,7 +48,7 @@ class HubSpotBatch:
     # -----------------------------
     # BATCH READ (EXPORT)
     # -----------------------------
-    def export_to_csv(self, object_type, csv_path, properties=None, batch_size=100):
+    def export_to_csv(self, object_type, csv_path, properties=None, batch_size=PAGINATION_QUERY_LIMIT):
         after = None
         all_rows = []
 
@@ -92,7 +93,7 @@ class HubSpotBatch:
     # -----------------------------
     # BATCH WRITE (IMPORT)
     # -----------------------------
-    def import_from_csv(self, object_type, csv_path, id_column="id", batch_size=100):
+    def import_from_csv(self, object_type, csv_path, id_column="id", batch_size=PAGINATION_QUERY_LIMIT):
         created = 0
         updated = 0
 

@@ -16,7 +16,7 @@ Returns:
     - Group names
 """
 
-from client import HubSpotClient
+from PyHubspot.client import HubSpotClient
 
 class Describe:
     def __init__(self):

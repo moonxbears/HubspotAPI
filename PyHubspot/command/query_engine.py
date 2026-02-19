@@ -38,7 +38,8 @@ Responsibilities
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import math
 
-from client import HubSpotClient
+from PyHubspot.client import HubSpotClient
+from PyHubspot.config import PAGINATION_QUERY_LIMIT
 import requests
 
 class QueryEngine:
@@ -81,61 +82,175 @@ class QueryEngine:
 
     # ... existing _execute_search, _execute_count, _execute_graphql ...
 
+    def _split_select_fields(self, parsed):
+        """
+        Splits SELECT fields into:
+        - primary object fields
+        - joined object fields
+        """
+        primary = []
+        joined = []
+
+        primary_obj = parsed["object_type"]
+
+        for field in parsed["select"]:
+            if "." in field:
+                obj, prop = field.split(".", 1)
+                if obj == primary_obj:
+                    primary.append(prop)
+                else:
+                    joined.append((obj, prop))
+            else:
+                # No prefix → assume primary object
+                primary.append(field)
+
+        return primary, joined
+
     def _execute_search(self, parsed):
         """
-        Fully paginated search.
-        Supports LIMIT > 100 by looping pages until enough rows are collected.
+        Fully handles:
+        - AND logic (native HubSpot)
+        - OR logic (manual multi-query merge)
+        - LIMIT
+        - SELECT
+        - Normalization
+        - Zero-result safety
         """
+        primary_fields, joined_fields = self._split_select_fields(parsed)
+        parsed["joined_select_fields"] = joined_fields
 
         obj = parsed["object_type"]
-        total_limit = parsed["limit"]
-        results = []
-        after = 0
+        select_list = [s.lower() for s in parsed["select"]]
+        limit = parsed["limit"]
+        sorts = parsed["sorts"]
+        filters = parsed["filters"]
+        logic = parsed["filter_logic"]
 
-        # HubSpot requires sorts for pagination
-        sorts = parsed["sorts"] or ["createdate DESC"]
+        # ------------------------------------------------------------
+        # OR LOGIC (manual multi-query merge)
+        # ------------------------------------------------------------
+    
+        if logic == "OR" and len(filters) > 1:
+            print("DEBUG: OR logic detected, running multi-query merge")
 
-        # HubSpot requires explicit properties
-        if parsed["select"] and parsed["select"] != ["*"]:
-            properties = parsed["select"]
-        else:
-            properties = []  # HubSpot: empty list = all properties
+            merged = {}  # id → row
 
-        # HubSpot requires filterGroups ALWAYS
+            for f in filters:
+                after = 0
+                collected = []
+
+                while len(collected) < limit:
+                    page_limit = min(PAGINATION_QUERY_LIMIT, limit - len(collected))
+
+                    payload = {
+                        "filterGroups": [
+                            {"filters": [f]}
+                        ],
+                        "sorts": sorts,
+                        "limit": page_limit,
+                        "after": after,
+                        "properties": primary_fields,
+                    }
+
+                    page = self.client.request(
+                        "POST",
+                        f"/crm/v3/objects/{obj}/search",
+                        data=payload
+                    )
+
+                    results = page.get("results", [])
+                    collected.extend(results)
+
+                    if "paging" not in page:
+                        break
+
+                    after = page["paging"]["next"]["after"]
+
+                # Merge + dedupe
+                for r in collected:
+                    merged[r["id"]] = r
+
+            # Convert dict → list
+            rows = list(merged.values())
+
+            # Apply LIMIT after merge
+            rows = rows[:limit]
+
+            # Normalize
+            normalized = [
+                self._normalize_primary_row(obj, r)
+                for r in rows
+            ]
+
+            # Apply SELECT
+            final = [
+                self._apply_select(n, select_list, obj)
+                for n in normalized
+            ]
+
+            if not final:
+                print("No results found.")
+                return []
+
+            print("DEBUG ROW:", final[0])
+            return final
+
+        # ------------------------------------------------------------
+        # AND LOGIC (native HubSpot)
+        # ------------------------------------------------------------
+        print("DEBUG: AND logic or no filters")
+
         filter_groups = []
-        if parsed["filters"]:
-            filter_groups.append({"filters": parsed["filters"]})
+        if filters:
+            filter_groups.append({"filters": filters})
 
-        while len(results) < total_limit:
-            page_limit = min(100, total_limit - len(results))
+        after = 0
+        collected = []
 
-            data = {
+        while len(collected) < limit:
+            page_limit = min(PAGINATION_QUERY_LIMIT, limit - len(collected))
+
+            payload = {
                 "limit": page_limit,
                 "after": after,
                 "sorts": sorts,
-                "properties": properties,
-                "filterGroups": filter_groups,  # <-- REQUIRED ALWAYS
+                "filterGroups": filter_groups,
+                "properties": primary_fields,
             }
 
             page = self.client.request(
                 "POST",
                 f"/crm/v3/objects/{obj}/search",
-                data=data
+                data=payload
             )
 
-            raw_rows = page.get("results", [])
-            for r in raw_rows:
-                normalized = self._normalize_primary_row(obj, r)
-                selected = self._apply_select(normalized, parsed["select"], obj)
-                results.append(selected)
+            results = page.get("results", [])
+            collected.extend(results)
 
             if "paging" not in page:
                 break
 
             after = page["paging"]["next"]["after"]
 
-        print("DEBUG ROW:", results[0])
-        return {"results": results}
+
+        # Normalize
+        normalized = [
+            self._normalize_primary_row(obj, r)
+            for r in collected
+        ]
+
+        # Apply SELECT
+        final = [
+            self._apply_select(n, select_list, obj)
+            for n in normalized
+        ]
+
+        if not final:
+            print("No results found.")
+            return []
+
+        print("DEBUG ROW:", final[0])
+        return final
 
     def _execute_graphql(self, gql_body):
         import requests
@@ -184,12 +299,17 @@ class QueryEngine:
 
         while len(joined_results) < total_limit:
             # Fetch next page of primary rows
-            page_limit = min(100, total_limit - len(joined_results))
+            page_limit = min(PAGINATION_QUERY_LIMIT, total_limit - len(joined_results))
             primary_parsed["limit"] = page_limit
             primary_parsed["after"] = after
 
             primary_page = self._execute_search(primary_parsed)
-            primary_rows = primary_page.get("results", [])
+
+            # Normalize return shape
+            if isinstance(primary_page, list):
+                primary_rows = primary_page
+            else:
+                primary_rows = primary_page.get("results", [])
 
             if not primary_rows:
                 break
@@ -263,7 +383,7 @@ class QueryEngine:
                 after = 0
                 while True:
                     path = f"/crm/v4/objects/{primary_type}/{pid}/associations/{secondary_type}"
-                    params = {"limit": 100, "after": after}
+                    params = {"limit": PAGINATION_QUERY_LIMIT, "after": after}
 
                     resp = self.client.request("GET", path, params=params)
                     results = resp.get("results", [])
@@ -288,7 +408,7 @@ class QueryEngine:
     
     def _fetch_secondary_objects_batched_parallel(self, joins, all_ids, cache):
         """
-        Fetch secondary objects in batches of 100, in parallel.
+        Fetch secondary objects in batches of the pagination limit (default 200), in parallel.
         Uses per-query cache.
         """
 
@@ -304,10 +424,10 @@ class QueryEngine:
         if not ids_to_fetch:
             return cache
 
-        # Batch into chunks of 100
+        # Batch into chunks of 200 (default pagination limit)
         batches = [
-            ids_to_fetch[i:i+100]
-            for i in range(0, len(ids_to_fetch), 100)
+            ids_to_fetch[i:i+PAGINATION_QUERY_LIMIT]
+            for i in range(0, len(ids_to_fetch), PAGINATION_QUERY_LIMIT)
         ]
 
         def fetch_batch(batch):
@@ -442,23 +562,26 @@ class QueryEngine:
         # Do NOT include prefixed keys here
         return row
 
-
-    def _apply_select(self, row, select_list, obj_type):
-        # SELECT *
+    def _apply_select(self, row, select_list, primary_obj):
         if select_list == ["*"]:
             return row
 
         out = {}
 
         for field in select_list:
-            # unprefixed field
-            if field in row:
-                out[field] = row[field]
-
-            # prefixed field
-            prefixed = f"{obj_type}.{field}"
-            if prefixed in row:
-                out[prefixed] = row[prefixed]
+            if "." in field:
+                obj, prop = field.split(".", 1)
+                key = f"{obj}.{prop}"
+                if key in row:
+                    out[field] = row[key]
+            else:
+                # unprefixed → primary object
+                if field in row:
+                    out[field] = row[field]
+                else:
+                    key = f"{primary_obj}.{field}"
+                    if key in row:
+                        out[field] = row[key]
 
         return out
 

@@ -7,3 +7,5 @@ except:
     pass
 
 BASE_URL = "https://api.hubapi.com"
+PAGINATION_QUERY_LIMIT = 200
+DEBUGGER_MODE = True

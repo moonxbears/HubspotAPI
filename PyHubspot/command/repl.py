@@ -1,6 +1,6 @@
-from command.query import Query
-from command.query_engine import QueryEngine
-from command.output import print_output
+from PyHubspot.command.query import Query
+from PyHubspot.command.query_engine import QueryEngine
+from PyHubspot.command.output import print_output
 
 
 def start_repl():

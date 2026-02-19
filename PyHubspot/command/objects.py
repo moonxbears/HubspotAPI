@@ -14,7 +14,7 @@ Returns:
     - Custom object IDs
 """
 
-from client import HubSpotClient
+from PyHubspot.client import HubSpotClient
 
 class Objects:
     def __init__(self):

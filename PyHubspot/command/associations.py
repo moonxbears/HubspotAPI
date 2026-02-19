@@ -12,7 +12,7 @@ Supports:
     - Future extension: batch associations
 """
 
-from client import HubSpotClient
+from PyHubspot.client import HubSpotClient
 
 class Associations:
     def __init__(self):

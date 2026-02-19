@@ -52,6 +52,13 @@ Responsibilities
 """
 
 import re
+from PyHubspot.config import PAGINATION_QUERY_LIMIT
+from PyHubspot.command.postfilter import PostFilterEngine
+from PyHubspot.command.query_engine import QueryEngine
+
+from PyHubspot.command.query_engine import QueryEngine
+from PyHubspot.command.postfilter import PostFilterEngine
+
 
 class Query:
     """
@@ -91,7 +98,7 @@ class Query:
             "filters": [],
             "filter_logic": "AND",
             "sorts": [],
-            "limit": 100,
+            "limit": PAGINATION_QUERY_LIMIT,
             "join": None,
             "joins": [],
             "count": False,
@@ -203,9 +210,6 @@ class Query:
 
         return result
 
-
-
-
     def _parse_condition(self, cond: str) -> dict:
         cond = cond.strip()
 
@@ -244,3 +248,160 @@ class Query:
                 }
 
         raise ValueError(f"Unsupported condition: {cond}")
+
+    def _tokenize_where(self, where_body: str):
+        tokens = []
+        i = 0
+        s = where_body
+        length = len(s)
+
+        def is_ident_char(c):
+            return c.isalnum() or c in "._"
+
+        while i < length:
+            c = s[i]
+
+            if c.isspace():
+                i += 1
+                continue
+
+            # Parentheses
+            if c == "(":
+                tokens.append(("LPAREN", "("))
+                i += 1
+                continue
+            if c == ")":
+                tokens.append(("RPAREN", ")"))
+                i += 1
+                continue
+
+            # Comma
+            if c == ",":
+                tokens.append(("COMMA", ","))
+                i += 1
+                continue
+
+            # String literals: '...' or "..."
+            if c in ("'", '"'):
+                quote = c
+                i += 1
+                start = i
+                buf = []
+                while i < length and s[i] != quote:
+                    buf.append(s[i])
+                    i += 1
+                i += 1  # skip closing quote
+                tokens.append(("STRING", "".join(buf)))
+                continue
+
+            # Operators: >=, <=, !=, =, >, <
+            if s.startswith(">=", i):
+                tokens.append(("OP", ">="))
+                i += 2
+                continue
+            if s.startswith("<=", i):
+                tokens.append(("OP", "<="))
+                i += 2
+                continue
+            if s.startswith("!=", i):
+                tokens.append(("OP", "!="))
+                i += 2
+                continue
+            if c in "=><":
+                tokens.append(("OP", c))
+                i += 1
+                continue
+
+            # Identifiers / keywords / numbers
+            if is_ident_char(c):
+                start = i
+                while i < length and is_ident_char(s[i]):
+                    i += 1
+                text = s[start:i]
+                upper = text.upper()
+                if upper == "AND":
+                    tokens.append(("AND", "AND"))
+                elif upper == "OR":
+                    tokens.append(("OR", "OR"))
+                elif upper == "IN":
+                    tokens.append(("IN", "IN"))
+                else:
+                    tokens.append(("IDENT", text))
+                continue
+
+            # Fallback: treat as single char
+            tokens.append(("CHAR", c))
+            i += 1
+
+        return tokens
+
+    def _shunting_yard(self, tokens):
+        """
+        Convert infix tokens to RPN using shunting-yard.
+        """
+        output = []
+        op_stack = []
+
+        # Precedence: higher number = higher precedence
+        precedence = {
+            "IN": 3,
+            "OP": 3,   # =, !=, >, <, >=, <=
+            "AND": 2,
+            "OR": 1,
+        }
+
+        def is_operator(tok):
+            ttype, _ = tok
+            return ttype in ("OP", "AND", "OR", "IN")
+
+        for tok in tokens:
+            ttype, tval = tok
+
+            if ttype in ("IDENT", "STRING"):
+                output.append(tok)
+
+            elif ttype == "COMMA":
+                # Commas are only meaningful inside IN lists; we keep them in output
+                output.append(tok)
+
+            elif ttype == "LPAREN":
+                op_stack.append(tok)
+
+            elif ttype == "RPAREN":
+                while op_stack and op_stack[-1][0] != "LPAREN":
+                    output.append(op_stack.pop())
+                if op_stack and op_stack[-1][0] == "LPAREN":
+                    op_stack.pop()  # discard '('
+
+            elif is_operator(tok):
+                while op_stack:
+                    top = op_stack[-1]
+                    if top[0] == "LPAREN":
+                        break
+                    # Compare precedence
+                    top_prec = precedence.get(top[0], 0)
+                    cur_prec = precedence.get(ttype, 0)
+                    if top_prec >= cur_prec:
+                        output.append(op_stack.pop())
+                    else:
+                        break
+                op_stack.append(tok)
+
+            else:
+                # Unknown token type, just push to output
+                output.append(tok)
+
+        while op_stack:
+            output.append(op_stack.pop())
+
+        return output
+
+    def _parse_where_advanced(self, where_body: str, DEBUG: bool = False):
+        tokens = self._tokenize_where(where_body)
+        rpn = self._shunting_yard(tokens)
+
+        if DEBUG:
+            print("WHERE TOKENS:", tokens)
+            print("WHERE RPN:", rpn)
+
+        return tokens, rpn

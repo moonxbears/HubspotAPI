@@ -1,0 +1,24 @@
+[project]
+name = "hubspot-cli"
+version = "0.1.0"
+description = "A SQL-like HubSpot CRM query CLI."
+authors = [
+    { name = "Justin", email = "you@example.com" }
+]
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+
+dependencies = [
+    "requests",
+    "python-dateutil",
+    "tabulate",
+]
+
+[project.scripts]
+hub = "PyHubspot.main:main"
+hubx = "PyHubspot.main:python_entry"
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
