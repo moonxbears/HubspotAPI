@@ -39,7 +39,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import math
 
 from PyHubspot.client import HubSpotClient
-from PyHubspot.config import PAGINATION_QUERY_LIMIT
+from PyHubspot.config import PAGINATION_QUERY_LIMIT, PAGINATION_BATCH_LIMIT
 import requests
 
 class QueryEngine:
@@ -138,7 +138,8 @@ class QueryEngine:
             for f in filters:
                 after = 0
                 collected = []
-
+                if limit == None:
+                    limit = 100_000_000
                 while len(collected) < limit:
                     page_limit = min(PAGINATION_QUERY_LIMIT, limit - len(collected))
 
@@ -207,6 +208,8 @@ class QueryEngine:
         after = 0
         collected = []
 
+        if limit == None:
+            limit = 100_000_000
         while len(collected) < limit:
             page_limit = min(PAGINATION_QUERY_LIMIT, limit - len(collected))
 
@@ -297,6 +300,8 @@ class QueryEngine:
         # Per-query cache
         secondary_cache = {}
 
+        if total_limit == None:
+            total_limit = 100_000_000
         while len(joined_results) < total_limit:
             # Fetch next page of primary rows
             page_limit = min(PAGINATION_QUERY_LIMIT, total_limit - len(joined_results))
@@ -318,13 +323,18 @@ class QueryEngine:
             current_rows = []
             for r in primary_rows:
                 props = r.get("properties") or {}
-                row = {"id": r["id"]}
+                #print(f"r: {r}")
+                ID = r.get("id")
+                isID = ID != None
 
-                for k, v in props.items():
+                if not isID:
+                    ID = r.get(f"{primary_type}.id")
+
+                row = {"id": ID}
+                for k, v in r.items():
                     row[k] = v
-                    row[f"{primary_type}.{k}"] = v
 
-                row[f"{primary_type}.id"] = r["id"]
+                row[f"{primary_type}.id"] = ID
                 current_rows.append(row)
 
             # Fetch associations for this page (parallel)
@@ -389,7 +399,9 @@ class QueryEngine:
                     results = resp.get("results", [])
 
                     for r in results:
-                        collected.append(r["id"])
+                        ID = r.get("toObjectId")
+                        if ID:
+                            collected.append(ID)
 
                     if "paging" not in resp:
                         break
@@ -426,8 +438,8 @@ class QueryEngine:
 
         # Batch into chunks of 200 (default pagination limit)
         batches = [
-            ids_to_fetch[i:i+PAGINATION_QUERY_LIMIT]
-            for i in range(0, len(ids_to_fetch), PAGINATION_QUERY_LIMIT)
+            ids_to_fetch[i:i+PAGINATION_BATCH_LIMIT]
+            for i in range(0, len(ids_to_fetch), PAGINATION_BATCH_LIMIT)
         ]
 
         def fetch_batch(batch):
@@ -572,8 +584,8 @@ class QueryEngine:
             if "." in field:
                 obj, prop = field.split(".", 1)
                 key = f"{obj}.{prop}"
-                if key in row:
-                    out[field] = row[key]
+                if prop in row:
+                    out[field] = row[prop]
             else:
                 # unprefixed → primary object
                 if field in row:

@@ -17,7 +17,7 @@
       "request": "launch",
       "program": "${workspaceFolder}\\PyHubspot\\main.py",
       "console": "integratedTerminal",
-      "args": ["query", "\"FROM contacts SELECT email, firstname, id, lastname WHERE firstname = 'John or firstname = Jane and lastname = Smith\""]
+      "args": ["export", "FROM deals JOIN companies ON company_to_deal JOIN contacts ON company_to_contact SELECT deals.id, deals.dealname, companies.id, companies.name, contacts.id, contacts.firstname, contacts.lastname, contacts.email, contacts.primary_contact__c", "export_all.csv"]
     }
   ]
 }
